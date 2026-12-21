@@ -1,35 +1,16 @@
-FROM node:20-alpine
-
-# Set application directory
-WORKDIR /usr/src/app
-
-COPY package*.json ./
-
-# Installs packages.
-RUN apk add --no-cache \
-      chromium \
-      nss \
-      freetype \
-      harfbuzz \
-      ca-certificates \
-      ttf-freefont
-
-# Tell Puppeteer to skip installing Chrome. We'll be using the installed package.
-ENV PUPPETEER_SKIP_CHROMIUM_DOWNLOAD=true \
-    PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium-browser
-
-# Use npm ci to only install `dependencies` and not `devDependencies`
-RUN npm ci --only=production
-
+FROM oven/bun:1.5.0-alpine AS build
+WORKDIR /app
+COPY package.json bun.lock ./
+RUN bun ci
 COPY . .
+RUN bun run build:aot
 
-# Add user so we don't need --no-sandbox.
-RUN addgroup -S pptruser && adduser -S -g pptruser pptruser \
-    && mkdir -p /home/pptruser/Downloads /usr/src/app \
-    && chown -R pptruser:pptruser /home/pptruser \
-    && chown -R pptruser:pptruser /usr/src/app
-
-# Run everything after as non-privileged user.
+FROM alpine:3.24.4
+RUN apk add --no-cache ca-certificates chromium font-freefont libstdc++ \
+    && addgroup -S pptruser && adduser -S -G pptruser pptruser
+ENV PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium-browser
+WORKDIR /usr/src/app
+RUN chown pptruser:pptruser .
+COPY --from=build /app/bin/page-change-notifier ./
 USER pptruser
-
-CMD ["node", "index.js"]
+ENTRYPOINT ["./page-change-notifier"]
