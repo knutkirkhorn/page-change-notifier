@@ -134,3 +134,6 @@ dist
 
 # Local SQLite database
 *.db
+
+# AOT executable
+bin/

@@ -13,11 +13,26 @@ jobs:
           username: ${{ secrets.SSH_USERNAME }}
           key: ${{ secrets.SSH_KEY }}
           script: |
+            set -e
             cd page-change-notifier
-            git pull
+            git pull --ff-only
             docker build -t page-change-notifier .
-            docker logs page-change-notifier >> page-change-notifier-logs.txt
-            docker stop page-change-notifier
+            docker run --rm --network none --env-file .env \
+              --mount "type=bind,src=$PWD/data.db,dst=/usr/src/app/data.db" \
+              --entrypoint sh page-change-notifier -ec 'test -f data.db && test -w data.db && ./page-change-notifier --dry-run'
+            if docker container inspect page-change-notifier >/dev/null 2>&1; then
+              database=$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/usr/src/app/data.db"}}{{.Source}}{{end}}{{end}}' page-change-notifier)
+              if [ "$database" != "$PWD/data.db" ]; then
+                echo "Refusing to replace a container using a different database" >&2
+                exit 1
+              fi
+              docker logs page-change-notifier >> page-change-notifier-logs.txt
+              docker stop page-change-notifier
+              if docker container inspect page-change-notifier >/dev/null 2>&1; then
+                docker rm page-change-notifier
+              fi
+            fi
             docker run -d --rm --name page-change-notifier \
-              -v $(pwd)/data.db:/usr/src/app/data.db \
+              --env-file .env \
+              --mount "type=bind,src=$PWD/data.db,dst=/usr/src/app/data.db" \
               page-change-notifier
